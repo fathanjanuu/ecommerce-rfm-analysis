@@ -1,39 +1,39 @@
 # E-Commerce Customer Segmentation & Retention Analysis
 
-Analisis data e-commerce menggunakan **SQL (DuckDB), Python, Pandas, dan Streamlit** untuk memahami perilaku pelanggan melalui segmentasi **RFM (Recency, Frequency, Monetary)** serta mengukur retensi pelanggan menggunakan **Cohort Analysis**.
+An end-to-end e-commerce customer analytics project using **SQL (DuckDB), Python, Pandas, and Streamlit** to uncover purchasing behavior through **RFM (Recency, Frequency, Monetary)** segmentation and measure customer retention via **Cohort Analysis**.
 
-Proyek ini menggunakan Brazilian E-Commerce Public Dataset dari Olist. Hasil analisis disajikan melalui dashboard Streamlit yang menyediakan filter segmen pelanggan, KPI, grafik kontribusi nilai pembelian, heatmap retensi, kategori produk teratas, dan daftar pelanggan dengan nilai pembelian tertinggi.
+Using the Brazilian E-Commerce Public Dataset by Olist, the analytical findings are delivered through an interactive Streamlit dashboard featuring dynamic segment filters, executive KPIs, revenue contribution charts, a monthly cohort retention heatmap, top-performing product categories, and prioritized high-value customers.
 
-## Tujuan dan Pertanyaan Bisnis
+## Business Objectives & Key Questions
 
-Proyek ini berusaha menjawab beberapa pertanyaan berikut:
+This project addresses five core business questions:
 
-1. Bagaimana pelanggan dapat dikelompokkan berdasarkan kapan terakhir bertransaksi, seberapa sering melakukan pesanan, dan nilai pembeliannya?
-2. Segmen pelanggan mana yang memiliki jumlah pelanggan dan kontribusi nilai pembelian terbesar?
-3. Seberapa banyak pelanggan yang kembali melakukan pembelian setelah transaksi pertama?
-4. Kategori produk apa yang menghasilkan nilai penjualan item terbesar?
-5. Pelanggan mana yang dapat diprioritaskan untuk program loyalitas atau kampanye pembelian ulang?
+1. How can customers be segmented based on transaction recency, purchase frequency, and monetary spend?
+2. Which customer segments account for the largest user base and highest revenue contribution?
+3. What proportion of first-time buyers return for repeat purchases, and when does drop-off occur?
+4. Which product categories generate the highest item-level sales revenue?
+5. Which customer cohorts should be prioritized for loyalty programs or targeted re-engagement campaigns?
 
-## Dataset
+## Dataset Overview
 
-**Sumber:** [Brazilian E-Commerce Public Dataset by Olist — Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
+**Source:** [Brazilian E-Commerce Public Dataset by Olist — Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
 
-Dataset berisi data pesanan e-commerce di Brasil. Dalam hasil ekstraksi proyek ini, transaksi berstatus `delivered` dengan harga item yang tersedia dipertahankan.
+The dataset contains real commercial order records from Brazil. During SQL extraction, only completed orders with status `delivered` and non-null item prices are retained to ensure revenue accuracy.
 
-### Cakupan data hasil ekstraksi
+### Extracted Dataset Scope
 
-| Metrik                     |             Nilai |
-| -------------------------- | ----------------: |
-| Customer unik              |            93.358 |
-| Pesanan unik               |            96.478 |
-| Baris item transaksi       |           110.197 |
-| Kategori produk            |                72 |
-| Kota customer              |             4.085 |
-| Negara bagian customer     |                27 |
-| Tanggal transaksi pertama  | 15 September 2016 |
-| Tanggal transaksi terakhir |   29 Agustus 2018 |
+| Metric                 | Value              |
+| ---------------------- | ------------------ |
+| Unique Customers       | 93,358             |
+| Unique Orders          | 96,478             |
+| Transaction Line Items | 110,197            |
+| Product Categories     | 72                 |
+| Customer Cities        | 4,085              |
+| Customer States        | 27                 |
+| First Transaction Date | September 15, 2016 |
+| Last Transaction Date  | August 29, 2018    |
 
-File CSV sumber ditempatkan di `data/raw/`. File yang digunakan langsung oleh query SQL adalah:
+Raw CSV files are stored locally in `data/raw/`. The five relational tables queried in the pipeline are:
 
 - `olist_orders_dataset.csv`
 - `olist_customers_dataset.csv`
@@ -41,102 +41,86 @@ File CSV sumber ditempatkan di `data/raw/`. File yang digunakan langsung oleh qu
 - `olist_products_dataset.csv`
 - `product_category_name_translation.csv`
 
-File hasil ekstraksi dan analisis disimpan di `data/processed/`.
+Processed outputs are saved in `data/processed/`.
 
-## Alur Analisis
+## Analytical Workflow
 
-### 1. SQL Data Extraction dengan DuckDB
+### 1. Relational Data Extraction with DuckDB SQL
 
-Notebook `01_sql_data_extraction.ipynb` menggabungkan tabel pesanan, customer, item pesanan, produk, dan terjemahan kategori produk.
+`notebooks/01_sql_data_extraction.ipynb` joins the orders, customers, order items, products, and category translation tables directly using DuckDB:
 
-Proses query mencakup:
+- Joins five relational tables via `LEFT JOIN`.
+- Filters strictly for `delivered` orders with valid (`NOT NULL`) item prices.
+- Standardizes untranslated product categories to `'other'` using `COALESCE`.
+- Exports the clean transaction table to `data/processed/olist_clean_transactions.csv`.
 
-- Menggabungkan tabel menggunakan `LEFT JOIN`.
-- Mempertahankan pesanan dengan status `delivered`.
-- Memastikan `price` tersedia.
-- Mengubah kategori yang tidak memiliki terjemahan menjadi `other` menggunakan `COALESCE`.
-- Menyimpan hasil gabungan ke `data/processed/olist_clean_transactions.csv`.
+### 2. RFM Customer Segmentation with Pandas
 
-### 2. RFM Analysis dengan Pandas
+`notebooks/02_rfm_and_cohort_analysis.ipynb` aggregates transaction records to the unique customer level (`customer_unique_id`) across three behavioral metrics:
 
-Notebook `02_rfm_and_cohort_analysis.ipynb` menghitung tiga metrik utama pada tingkat customer:
+| Metric        | Project Definition                                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| **Recency**   | Days elapsed from a customer's last purchase to the snapshot date (set to 1 day after the maximum timestamp in the dataset). |
+| **Frequency** | Count of distinct orders (`order_id`) placed by the customer.                                                                |
+| **Monetary**  | Total item price (`price`) spent by the customer.                                                                            |
 
-| Metrik              | Definisi dalam proyek                                                                                                                                     |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Recency**   | Jumlah hari dari tanggal snapshot sampai tanggal pembelian terakhir customer. Snapshot ditetapkan satu hari setelah tanggal transaksi maksimum pada data. |
-| **Frequency** | Jumlah pesanan unik (`order_id`) dari customer.                                                                                                         |
-| **Monetary**  | Total `price` item yang dibeli customer.                                                                                                                |
+> **Note:** Monetary values represent total item revenue (`price`) and exclude shipping fees (`freight_value`) or payment installments.
 
-**Catatan:** Monetary pada proyek ini merupakan penjumlahan harga item (`price`), bukan total pembayaran. Nilai tersebut tidak memasukkan `freight_value` atau komponen pembayaran lainnya.
+#### Scoring Methodology
 
-#### Skema scoring
+- **Recency (`r_score`):** Divided into quartiles (`1–4`); more recent buyers receive higher scores.
+- **Monetary (`m_score`):** Divided into quartiles (`1–4`); higher spenders receive higher scores.
+- **Frequency (`f_score`):** Rule-based scoring (`1` for 1 order, `2` for 2 orders, `3` for 3+ orders) to account for the heavily right-skewed purchase distribution (>96% single-order buyers).
 
-- **Recency:** dibagi menjadi empat kelompok kuartil; customer yang lebih baru bertransaksi memperoleh skor lebih tinggi.
-- **Monetary:** dibagi menjadi empat kelompok kuartil; nilai pembelian lebih tinggi memperoleh skor lebih tinggi.
-- **Frequency:** 1 pesanan mendapat skor 1, 2 pesanan mendapat skor 2, dan 3 pesanan atau lebih mendapat skor 3.
+#### Segmentation Rules
 
-#### Aturan segmentasi
+| Segment                    | Code Logic                                                  |
+| -------------------------- | ----------------------------------------------------------- |
+| **Champions**              | `r_score >= 3`, `f_score >= 2`, and `m_score >= 3`          |
+| **Loyal / Repeat Buyer**   | `f_score >= 2` (excluding `Champions`)                      |
+| **New / Promising Buyers** | `r_score >= 3` and `f_score == 1`                           |
+| **Hibernating / Lost**     | All remaining customers (`r_score <= 2` and `f_score == 1`) |
 
-| Segmen                 | Aturan pada kode                                                                          |
-| ---------------------- | ----------------------------------------------------------------------------------------- |
-| Champions              | `r_score >= 3`, `f_score >= 2`, dan `m_score >= 3`                                  |
-| Loyal / Repeat Buyer   | `f_score >= 2`, selain customer yang sudah masuk Champions                              |
-| New / Promising Buyers | `r_score >= 3` dan `f_score == 1`, selain customer yang sudah masuk segmen sebelumnya |
-| Hibernating / Lost     | Customer yang tidak memenuhi aturan di atas                                               |
+The resulting table is exported to `data/processed/olist_rfm_segments.csv`.
 
-Hasil RFM disimpan di `data/processed/olist_rfm_segments.csv`.
+### 3. Monthly Cohort Retention Analysis
 
-### 3. Cohort Retention Analysis
+Customers are grouped into monthly acquisition cohorts (`cohort_month`) based on their first purchase date, and subsequent transactions are indexed by months elapsed (`cohort_index`):
 
-Analisis cohort mengelompokkan customer berdasarkan bulan pembelian pertama. Setiap pembelian berikutnya dihitung berdasarkan jumlah bulan sejak bulan pertama tersebut.
+- `cohort_index = 0` represents the customer's acquisition month (`100.0%` baseline).
+- Retention rate is calculated as the percentage of active unique customers in month $n$ divided by the initial cohort size in month $0$.
+- The retention matrix is saved to `data/processed/olist_cohort_retention.csv` and visualized as a heatmap covering `Month 1` through `Month 11` for 2017 cohorts.
 
-- `cohort_month` menunjukkan bulan pembelian pertama customer.
-- `cohort_index = 0` menunjukkan bulan pembelian pertama.
-- Retention dihitung dari jumlah customer unik yang aktif pada suatu bulan dibandingkan ukuran cohort awal.
-- Hasil dikalikan 100, sehingga nilai disimpan dalam skala persentase.
+### 4. Interactive Dashboard & Data Validation
 
-Hasil cohort disimpan di `data/processed/olist_cohort_retention.csv` dan divisualisasikan sebagai heatmap.
+- **Streamlit Application (`src/app.py`):** Provides segment filtering, executive KPI cards, segment distribution & revenue bar charts, a 2017 cohort retention heatmap, top 10 product categories, top 10 customers by spend, and strategic business recommendations.
+- **Automated Validation (`tests/test_data_pipeline.py`):** Verifies processed file availability, row count integrity (`110,197` items / `93,358` customers), revenue reconciliation across tables, and retention rate bounds (`0%–100%`).
 
-### 4. Interactive Dashboard dengan Streamlit
+## Key Findings & Business Recommendations
 
-Dashboard pada `src/app.py` menampilkan:
+### RFM Segment Distribution
 
-- Filter segmen customer.
-- KPI jumlah customer, total nilai pembelian item, rata-rata nilai pembelian per customer, dan repeat purchase rate.
-- Jumlah customer per segmen.
-- Kontribusi nilai pembelian per segmen.
-- Heatmap monthly cohort retention untuk cohort tahun 2017.
-- Sepuluh kategori produk berdasarkan total harga item.
-- Sepuluh customer dengan total nilai pembelian tertinggi pada filter segmen yang dipilih.
-- Ringkasan temuan dan rekomendasi bisnis.
+| Segment                    | Customer Count | Customer Share | Avg. Monetary (R\$) | Revenue Share |
+| -------------------------- | -------------- | -------------- | ------------------- | ------------- |
+| **New / Promising Buyers** | 45,298         | 48.52%         | 138.14              | 47.33%        |
+| **Hibernating / Lost**     | 45,259         | 48.48%         | 137.77              | 47.16%        |
+| **Champions**              | 1,316          | 1.41%          | 299.87              | 2.98%         |
+| **Loyal / Repeat Buyer**   | 1,485          | 1.59%          | 224.76              | 2.52%         |
 
-## Hasil Utama
+### Strategic Insights
 
-### Distribusi RFM
+1. **First-Time Buyers Dominate the User Base:** Exactly **97.0%** of customers (`90,557` users) made only a single purchase, split nearly evenly between `New / Promising Buyers` (**48.52%**) and `Hibernating / Lost` (**48.48%**).
+2. **Low Overall Repeat Purchase Rate:** Only **2,801 customers** (**3.00%**) placed more than one order, generating **5.51%** of total item revenue.
+3. **Repeat Buyers Spend 1.88x More per Customer:** Combining `Champions` and `Loyal / Repeat Buyers` yields an average spend of **R\$ 260.05 per customer**, compared to **R\$ 137.96** among single-purchase customers.
+4. **Sharp Month-1 Retention Drop-Off:** Across all 2017 cohorts, retention drops below **1%** immediately after the acquisition month, ranging between **0.18% and 0.72%** in `Month 1` (averaging **0.49%** across the 12 cohorts). Triggering automated second-purchase incentives within 30 days of delivery is the highest-leverage growth opportunity.
+5. **Top Revenue-Generating Categories:** Item sales are led by `health_beauty` (**\~R\$ 1.23M**), `watches_gifts` (**\~R\$ 1.17M**), and `bed_bath_table` (**\~R\$ 1.02M**).
 
-| Segmen                 | Jumlah customer | Persentase customer | Rata-rata monetary (R$) | Kontribusi monetary |
-| ---------------------- | --------------: | ------------------: | ----------------------: | ------------------: |
-| New / Promising Buyers |          45.298 |              48,52% |                  138,14 |              47,33% |
-| Hibernating / Lost     |          45.259 |              48,48% |                  137,77 |              47,16% |
-| Champions              |           1.316 |               1,41% |                  299,87 |               2,98% |
-| Loyal / Repeat Buyer   |           1.485 |               1,59% |                  224,76 |               2,52% |
+## Project Structure
 
-### Temuan penting
-
-1. **Pelanggan yang belum melakukan pembelian ulang masih mendominasi.** Segmen New / Promising Buyers berisi 45.298 customer atau sekitar 48,52% dari seluruh customer.
-2. **Repeat purchase rate relatif rendah.** Sebanyak 2.801 customer memiliki lebih dari satu pesanan, setara dengan sekitar 3,00% dari 93.358 customer.
-3. **Pelanggan repeat memiliki nilai pembelian rata-rata lebih tinggi.** Jika segmen Champions dan Loyal / Repeat Buyer digabung, rata-rata monetary-nya sekitar **R$260,05 per customer**, dibandingkan sekitar **R$137,96** pada customer dengan satu pesanan. Perbandingannya sekitar 1,88 kali.
-4. **Retensi bulan pertama pada cohort 2017 rendah.** Nilai Month 1 berada pada kisaran sekitar 0,18%–0,72%, dengan rata-rata sederhana 12 cohort sekitar 0,49%.
-5. **Kategori dengan total harga item tertinggi** adalah `health_beauty` (sekitar R$1,23 juta), `watches_gifts` (sekitar R$1,17 juta), dan `bed_bath_table` (sekitar R$1,02 juta).
-
-Nilai kategori dihitung dari penjumlahan kolom `price` pada baris item transaksi. Nilai tersebut tidak memasukkan ongkos kirim.
-
-## Struktur Proyek
-
-```text
+```
 ecommerce-rfm-analysis/
 ├── data/
-│   ├── raw/                  # CSV sumber Olist (disiapkan secara lokal)
+│   ├── raw/                  # Raw Olist CSV files (ignored in Git)
 │   └── processed/
 │       ├── olist_clean_transactions.csv
 │       ├── olist_rfm_segments.csv
@@ -145,90 +129,66 @@ ecommerce-rfm-analysis/
 │   ├── 01_sql_data_extraction.ipynb
 │   └── 02_rfm_and_cohort_analysis.ipynb
 ├── src/
-│   └── app.py                # Streamlit dashboard
+│   └── app.py                # Interactive Streamlit dashboard
+├── tests/
+│   └── test_data_pipeline.py # Automated data integrity tests
 ├── requirements.txt
 ├── .gitignore
 └── README.md
+
 ```
 
-## Cara Menjalankan Proyek
+## How to Run Locally
 
-### 1. Clone repository
+### 1. Clone the Repository
 
-```bash
-git clone <URL-REPOSITORY>
+```
+git clone https://github.com/fathanjanuu/ecommerce-rfm-analysis.git
 cd ecommerce-rfm-analysis
+
 ```
 
-### 2. Buat virtual environment dan install dependencies
+### 2. Create a Virtual Environment & Install Dependencies
 
-Windows PowerShell:
+**Windows (PowerShell):**
 
-```powershell
+```
 python -m venv .venv
-.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+
 ```
 
-macOS / Linux:
+**macOS / Linux:**
 
-```bash
+```
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+
 ```
 
-### 3. Siapkan dataset
+### 3. Prepare the Raw Dataset _(Optional — Processed Files Included)_
 
-Unduh dataset dari [Kaggle — Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce), lalu letakkan file CSV di folder `data/raw/` dengan nama file aslinya.
-
-Pastikan lima file yang digunakan query SQL tersedia di `data/raw/`.
-
-### 4. Jalankan notebook sesuai urutan
-
-Jalankan Jupyter dari direktori `notebooks/` agar path relatif pada notebook mengarah ke folder data yang benar.
-
-```bash
-cd notebooks
-jupyter notebook
-```
-
-Jalankan seluruh cell pada urutan berikut:
+To reproduce the pipeline from scratch, download the [Olist dataset from Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) and place the raw CSV files inside `data/raw/`. Then run the notebooks in order from the `notebooks/` directory:
 
 1. `01_sql_data_extraction.ipynb`
 2. `02_rfm_and_cohort_analysis.ipynb`
 
-Notebook pertama membuat file transaksi bersih. Notebook kedua menggunakan file tersebut untuk menghasilkan data RFM dan cohort.
+### 4. Run Data Validation Tests
 
-### 5. Jalankan dashboard
+```
+python -c "import tests.test_data_pipeline as t; t.test_processed_files_exist(); t.test_clean_transactions_integrity(); t.test_rfm_segments_integrity(); t.test_cohort_retention_bounds(); print('All data validation tests passed!')"
 
-Kembali ke direktori utama proyek, kemudian jalankan:
-
-```bash
-streamlit run src/app.py
 ```
 
-Dashboard membaca tiga file hasil olahan dari `data/processed/`.
+### 5. Launch the Streamlit Dashboard
 
-## Dependencies
+```
+streamlit run src/app.py
 
-Dependencies yang tercantum pada `requirements.txt`:
+```
 
-- pandas
-- numpy
-- duckdb
-- matplotlib
-- seaborn
-- plotly
-- streamlit
-- jupyter
+## Tech Stack & Skills
 
-Install semua dependencies dengan `python -m pip install -r requirements.txt`.
-
-## Tools & Skills
-
-`SQL` · `DuckDB` · `Python` · `Pandas` · `Data Cleaning` · `RFM Analysis` · `Cohort Analysis` · `Data Visualization` · `Plotly` · `Streamlit`
-
----
-
-**Catatan:** Hasil dan insight di README ini merujuk pada file notebook serta CSV hasil olahan yang terdapat dalam arsip proyek. Angka dapat berubah apabila dataset sumber atau aturan preprocessing diperbarui.
+`SQL` · `DuckDB` · `Python` · `Pandas` · `Data Cleaning` · `RFM Analysis` · `Cohort Analysis` · `Data Validation` · `Data Visualization` · `Plotly` · `Streamlit`
